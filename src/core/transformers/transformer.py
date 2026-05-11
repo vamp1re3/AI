@@ -23,7 +23,7 @@ def create_causal_mask(seq_len: int) -> np.ndarray:
 
 
 class TransformerEncoderLayer:
-    """Single transformer encoder layer."""
+    """Single transformer encoder layer using Pre-LayerNorm for stability."""
 
     def __init__(self, d_model: int, num_heads: int, d_ff: int):
         self.self_attention = MultiHeadAttention(d_model, num_heads)
@@ -33,31 +33,36 @@ class TransformerEncoderLayer:
         self.cache = {}
 
     def forward(self, x: np.ndarray, mask: Optional[np.ndarray] = None) -> np.ndarray:
-        attention_output, _ = self.self_attention.forward(x, mask)
-        residual1 = x + attention_output
-        normalized1 = self.layer_norm1(residual1)
-        feedforward_output = self.feed_forward.forward(normalized1)
-        residual2 = normalized1 + feedforward_output
-        output = self.layer_norm2(residual2)
+        # Pre-LayerNorm path 1: Attention
+        norm_x1 = self.layer_norm1(x)
+        attention_output, _ = self.self_attention.forward(norm_x1, mask)
+        x = x + attention_output
 
-        self.cache['x'] = x
-        self.cache['residual1'] = residual1
-        self.cache['normalized1'] = normalized1
-        self.cache['residual2'] = residual2
+        # Pre-LayerNorm path 2: FeedForward
+        norm_x2 = self.layer_norm2(x)
+        feedforward_output = self.feed_forward.forward(norm_x2)
+        x = x + feedforward_output
 
-        return output
+        self.cache['x_input'] = x - feedforward_output # Original input to layer
+        self.cache['norm_x1'] = norm_x1
+        self.cache['norm_x2'] = norm_x2
+        self.cache['attention_output'] = attention_output
+        self.cache['feedforward_output'] = feedforward_output
+
+        return x
 
     def backward(self, d_output: np.ndarray) -> np.ndarray:
-        d_residual2, d_gamma2, d_beta2 = self.layer_norm2.backward(d_output)
-        d_normalized1 = d_residual2
-        d_feedforward_input, ff_grads = self.feed_forward.backward(d_normalized1)
+        # Backprop through Path 2 (FeedForward)
+        d_residual2 = d_output
+        d_norm_x2_ff, ff_grads = self.feed_forward.backward(d_residual2)
+        d_x_after_attn, d_gamma2, d_beta2 = self.layer_norm2.backward(d_norm_x2_ff)
+        d_x_after_attn += d_residual2
 
-        d_normalized1 += d_feedforward_input
-        d_residual1, d_gamma1, d_beta1 = self.layer_norm1.backward(d_normalized1)
-
-        d_x = d_residual1
-        d_attention_input, attn_grads = self.self_attention.backward(d_residual1)
-        d_x += d_attention_input
+        # Backprop through Path 1 (Attention)
+        d_residual1 = d_x_after_attn
+        d_norm_x1_attn, attn_grads = self.self_attention.backward(d_residual1)
+        d_x_input, d_gamma1, d_beta1 = self.layer_norm1.backward(d_norm_x1_attn)
+        d_x_input += d_residual1
 
         self.cache['gradients'] = {
             'layer_norm1_gamma': d_gamma1,
@@ -68,7 +73,7 @@ class TransformerEncoderLayer:
             **attn_grads
         }
 
-        return d_x
+        return d_x_input
 
     def get_parameters(self) -> dict:
         return {
@@ -159,7 +164,8 @@ class TransformerPredictor:
 
     def forward(self, X: np.ndarray, mask: Optional[np.ndarray] = None) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         batch_size, seq_len = X.shape
-        embeddings = self.embedding[X]
+        # SCALE EMBEDDINGS to compete with Positional Encoding
+        embeddings = self.embedding[X] * np.sqrt(self.d_model)
         embeddings = self.positional_encoding(embeddings)
 
         if mask is None:
@@ -173,7 +179,9 @@ class TransformerPredictor:
     def compute_loss(self, probs: np.ndarray, y: np.ndarray) -> float:
         epsilon = 1e-15
         batch_size = probs.shape[0]
-        correct_logprobs = -np.log(probs[np.arange(batch_size), y] + epsilon)
+        # Use log-probs for numerical stability
+        log_probs = np.log(probs + epsilon)
+        correct_logprobs = -log_probs[np.arange(batch_size), y]
         return float(np.mean(correct_logprobs))
 
     def train_step(self, X: np.ndarray, y: np.ndarray) -> float:
@@ -194,6 +202,8 @@ class TransformerPredictor:
         d_encoded[:, -1, :] = d_last_hidden
 
         d_embeddings = self.encoder.backward(d_encoded)
+        # Gradient for scaled embeddings
+        d_embeddings *= np.sqrt(self.d_model)
 
         d_embedding_matrix = np.zeros_like(self.embedding)
         np.add.at(d_embedding_matrix, X.reshape(-1), d_embeddings.reshape(-1, self.d_model))

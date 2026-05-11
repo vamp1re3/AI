@@ -5,7 +5,7 @@ This module includes the core building blocks used by transformer
 architectures:
 - Scaled dot-product attention
 - Multi-head self-attention
-- Positionwise feedforward layer
+- Position-wise feed-forward layer
 - Sinusoidal positional encoding
 - Layer normalization
 """

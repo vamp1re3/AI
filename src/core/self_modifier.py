@@ -56,11 +56,11 @@ class CodeReflection:
                 if isinstance(node, ast.ClassDef):
                     analysis['classes'].append({
                         'name': node.name,
-                        'methods': [m.name for m in node.body if isinstance(m, ast.FunctionDef)],
+                        'methods': [m.name for m in node.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))],
                         'docstring': ast.get_docstring(node)
                     })
                 
-                elif isinstance(node, ast.FunctionDef) and isinstance(node, ast.FunctionDef):
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     analysis['functions'].append({
                         'name': node.name,
                         'args': [arg.arg for arg in node.args.args],

@@ -1,195 +1,155 @@
 """
-Activation Functions Implementation and Comparison
+Core Activation Functions.
 
-Activation functions introduce non-linearity into neural networks, enabling them to learn complex patterns.
-
-Types implemented:
-1. Sigmoid: σ(z) = 1/(1+e^(-z)) - Classic, but has vanishing gradients
-2. Tanh: tanh(z) = (e^z - e^(-z))/(e^z + e^(-z)) - Zero-centered, still vanishing gradients
-3. ReLU: max(0, z) - Most popular, solves vanishing gradients for positive values
-4. Leaky ReLU: max(0.01*z, z) - Fixes "dying ReLU" problem
-
-Each function has different properties affecting gradient flow and convergence.
+Provides standard neural network activation functions (Sigmoid, Tanh, ReLU, Leaky ReLU)
+and their corresponding derivatives for backpropagation.
 """
 
 import numpy as np
 
+
 class ActivationFunctions:
     """
-    Collection of activation functions and their derivatives.
-
-    Each activation function transforms linear combinations into non-linear outputs,
-    enabling neural networks to learn complex decision boundaries.
+    Standard activation functions and their derivatives.
+    
+    All methods are static to provide a functional interface for the neural network layers.
     """
 
     @staticmethod
-    def sigmoid(z):
+    def sigmoid(z: np.ndarray) -> np.ndarray:
         """
         Sigmoid activation: σ(z) = 1 / (1 + e^(-z))
-
-        Properties:
-        - Output range: (0, 1)
-        - Smooth and differentiable everywhere
-        - Good for binary classification probabilities
-        - Suffers from vanishing gradients when |z| is large
-
+        
         Args:
-            z (np.ndarray): Input array
-
+            z: Weighted sum input.
+            
         Returns:
-            np.ndarray: Sigmoid activation
+            Activated output in range (0, 1).
         """
-        # Clip z to prevent overflow
-        z = np.clip(z, -500, 500)
-        return 1 / (1 + np.exp(-z))
+        # Clip input to prevent overflow in exp
+        z_clipped = np.clip(z, -500, 500)
+        return 1.0 / (1.0 + np.exp(-z_clipped))
 
     @staticmethod
-    def sigmoid_derivative(a):
+    def sigmoid_derivative(a: np.ndarray) -> np.ndarray:
         """
-        Derivative of sigmoid: σ'(z) = σ(z) * (1 - σ(z))
-
+        Derivative of sigmoid: σ'(z) = a * (1 - a), where a = σ(z).
+        
         Args:
-            a (np.ndarray): Sigmoid activation values
-
+            a: Sigmoid activation values.
+            
         Returns:
-            np.ndarray: Derivative values
+            Gradient values.
         """
-        return a * (1 - a)
+        return a * (1.0 - a)
 
     @staticmethod
-    def tanh(z):
+    def tanh(z: np.ndarray) -> np.ndarray:
         """
         Hyperbolic tangent: tanh(z) = (e^z - e^(-z)) / (e^z + e^(-z))
-
-        Properties:
-        - Output range: (-1, 1)
-        - Zero-centered (mean ≈ 0)
-        - Stronger gradients than sigmoid
-        - Still suffers from vanishing gradients
-
+        
         Args:
-            z (np.ndarray): Input array
-
+            z: Weighted sum input.
+            
         Returns:
-            np.ndarray: Tanh activation
+            Activated output in range (-1, 1).
         """
         return np.tanh(z)
 
     @staticmethod
-    def tanh_derivative(a):
+    def tanh_derivative(a: np.ndarray) -> np.ndarray:
         """
-        Derivative of tanh: tanh'(z) = 1 - tanh(z)^2
-
+        Derivative of tanh: tanh'(z) = 1 - a^2, where a = tanh(z).
+        
         Args:
-            a (np.ndarray): Tanh activation values
-
+            a: Tanh activation values.
+            
         Returns:
-            np.ndarray: Derivative values
+            Gradient values.
         """
-        # Clip to prevent overflow
-        return np.clip(1 - a**2, 0, 1)
+        # Ensure result stays within [0, 1] due to potential float precision errors
+        return np.clip(1.0 - a**2, 0.0, 1.0)
 
     @staticmethod
-    def relu(z):
+    def relu(z: np.ndarray) -> np.ndarray:
         """
         Rectified Linear Unit: ReLU(z) = max(0, z)
-
-        Properties:
-        - Output range: [0, ∞)
-        - Computationally efficient
-        - No vanishing gradients for positive inputs
-        - "Dying ReLU" problem: neurons can get stuck at 0
-
+        
         Args:
-            z (np.ndarray): Input array
-
+            z: Weighted sum input.
+            
         Returns:
-            np.ndarray: ReLU activation
+            Activated output.
         """
-        return np.maximum(0, z)
+        return np.maximum(0.0, z)
 
     @staticmethod
-    def relu_derivative(a):
+    def relu_derivative(z: np.ndarray) -> np.ndarray:
         """
-        Derivative of ReLU: ReLU'(z) = 1 if z > 0, else 0
-
+        Derivative of ReLU: 1 if z > 0, else 0.
+        
+        Note: This requires the PRE-activation values (z).
+        
         Args:
-            a (np.ndarray): ReLU activation values (but actually needs pre-activation z)
-
+            z: Pre-activation values.
+            
         Returns:
-            np.ndarray: Derivative values
+            Gradient values.
         """
-        # Note: This needs the pre-activation value z, not activation a
-        # In practice, we compute this during backward pass with z
-        return (a > 0).astype(float)
+        return (z > 0).astype(float)
 
     @staticmethod
-    def leaky_relu(z, alpha=0.01):
+    def leaky_relu(z: np.ndarray, alpha: float = 0.01) -> np.ndarray:
         """
-        Leaky Rectified Linear Unit: LeakyReLU(z) = max(α*z, z)
-
-        Properties:
-        - Output range: (-∞, ∞)
-        - Fixes "dying ReLU" by allowing small negative gradients
-        - Computationally efficient
-        - No vanishing gradients
-
+        Leaky ReLU: max(alpha * z, z)
+        
         Args:
-            z (np.ndarray): Input array
-            alpha (float): Slope for negative values
-
+            z: Weighted sum input.
+            alpha: Slope for negative values.
+            
         Returns:
-            np.ndarray: Leaky ReLU activation
+            Activated output.
         """
-        return np.maximum(alpha * z, z)
+        return np.where(z > 0, z, z * alpha)
 
     @staticmethod
-    def leaky_relu_derivative(z, alpha=0.01):
+    def leaky_relu_derivative(z: np.ndarray, alpha: float = 0.01) -> np.ndarray:
         """
-        Derivative of Leaky ReLU: LeakyReLU'(z) = α if z < 0, else 1
-
+        Derivative of Leaky ReLU: 1 if z > 0, else alpha.
+        
         Args:
-            z (np.ndarray): Pre-activation values
-
+            z: Pre-activation values.
+            alpha: Slope for negative values.
+            
         Returns:
-            np.ndarray: Derivative values
+            Gradient values.
         """
-        return np.where(z < 0, alpha, 1.0)
+        return np.where(z > 0, 1.0, alpha)
 
-    @staticmethod
-    def get_activation(name):
-        """
-        Get activation function by name.
-
-        Args:
-            name (str): Activation function name
-
-        Returns:
-            callable: Activation function
-        """
-        activations = {
-            'sigmoid': ActivationFunctions.sigmoid,
-            'tanh': ActivationFunctions.tanh,
-            'relu': ActivationFunctions.relu,
-            'leaky_relu': ActivationFunctions.leaky_relu
+    @classmethod
+    def get(cls, name: str):
+        """Returns the activation function by name."""
+        mapping = {
+            'sigmoid': cls.sigmoid,
+            'tanh': cls.tanh,
+            'relu': cls.relu,
+            'leaky_relu': cls.leaky_relu
         }
-        return activations.get(name.lower())
+        func = mapping.get(name.lower())
+        if not func:
+            raise ValueError(f"Unknown activation function: {name}")
+        return func
 
-    @staticmethod
-    def get_activation_derivative(name):
-        """
-        Get activation derivative by name.
-
-        Args:
-            name (str): Activation function name
-
-        Returns:
-            callable: Derivative function
-        """
-        derivatives = {
-            'sigmoid': ActivationFunctions.sigmoid_derivative,
-            'tanh': ActivationFunctions.tanh_derivative,
-            'relu': ActivationFunctions.relu_derivative,
-            'leaky_relu': ActivationFunctions.leaky_relu_derivative
+    @classmethod
+    def get_derivative(cls, name: str):
+        """Returns the derivative function by name."""
+        mapping = {
+            'sigmoid': cls.sigmoid_derivative,
+            'tanh': cls.tanh_derivative,
+            'relu': cls.relu_derivative,
+            'leaky_relu': cls.leaky_relu_derivative
         }
-        return derivatives.get(name.lower())
+        func = mapping.get(name.lower())
+        if not func:
+            raise ValueError(f"Unknown activation derivative: {name}")
+        return func

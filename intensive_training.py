@@ -31,6 +31,13 @@ class IntensiveTrainer:
     """Intensive training system for high-quality AI development."""
 
     def __init__(self):
+        self.progress_path = None
+        self.tokenizer = None
+        self.model = None
+        self.model_config = None
+        self.config = None
+        self.assistant = None
+        self.training_data = None
         self.training_start_time = None
         self.performance_history = []
         self.best_model_path = None

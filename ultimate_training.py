@@ -1,6 +1,6 @@
 """
-Ultimate Training Script - "Best of the Best"
-Combines intensive data curation, extended epochs, and optimized architecture.
+Ultimate Training Script - "Balanced Edition"
+Optimized for high performance and visible progress on a CPU.
 """
 
 import os
@@ -20,7 +20,7 @@ from src.core.language_model import MiniLanguageModel
 from src.core.production import ProductionAssistantConfig
 
 def get_ultimate_dataset() -> List[str]:
-    """Generates a massive, high-quality dataset combining all knowledge bases."""
+    """Generates a high-quality dataset combining all knowledge bases."""
     conversations = [
         "Hello! How are you today?", "I'm doing well, thank you for asking. How can I help you?",
         "What is your name?", "I am an AI assistant built from scratch using NumPy and Transformers.",
@@ -57,35 +57,30 @@ def get_ultimate_dataset() -> List[str]:
         "Weight decay is a regularization method that adds a penalty for large weights to the loss function."
     ]
 
-    # Combine and multiply to create a "massive" feel for the character model
-    # (Since we are limited to character-level on a tiny transformer, repetition helps solidify patterns)
     base_data = conversations + technical_docs
     ultimate_data = []
-    for _ in range(50): # Amplify the high-quality samples
+    # Reduced repetition to 10 for better speed, still plenty for learning
+    for _ in range(10):
         np.random.shuffle(base_data)
         ultimate_data.extend(base_data)
 
     return ultimate_data
 
 def main():
-    print("💎 ULTIMATE AI TRAINING COMMENCING 💎")
-    print("Target: 500 Epochs | Best Datasets | Optimized Architecture")
+    print("💎 BALANCED ULTIMATE TRAINING 💎")
+    print("Target: 500 Epochs | Optimized for CPU Speed and Quality")
 
-    # Create directories
-    os.makedirs('models', exist_ok=True)
-    os.makedirs('logs/ultimate', exist_ok=True)
-
-    # Configuration - Pushing it to the limits for this architecture
+    # Configuration
     config = ProductionAssistantConfig(
         system_prompt="You are an elite AI assistant, highly optimized and knowledgeable.",
-        max_seq_len=64,           # Increased context window
-        response_length=48,       # Longer responses
-        temperature=0.7,          # More focused sampling
-        training_epochs=500,      # As requested
-        training_batch_size=32,   # Stable gradients
+        max_seq_len=64,
+        response_length=48,
+        temperature=0.7,
+        training_epochs=500,
+        training_batch_size=64,   # Increased batch size for faster iterations
         training_val_split=0.1,
-        training_patience=100,    # High patience for deep learning
-        training_seq_length=16,   # Deeper sequence dependencies
+        training_patience=50,
+        training_seq_length=12,   # Balanced sequence length
         model_path='models/ultimate_assistant.npz'
     )
 
@@ -93,22 +88,20 @@ def main():
     tokenizer = CharacterTokenizer()
     training_data = get_ultimate_dataset()
     tokenizer.fit(training_data)
-    print(f"🔤 Vocabulary Size: {tokenizer.get_vocab_size()}")
 
-    # Model Architecture - "Best of the Best" for our scratch engine
+    # Save vocabulary for the model
+    vocab_path = config.model_path.replace('.npz', '_vocab.json')
+    tokenizer.save(vocab_path)
+    print(f"📚 Vocabulary saved to {vocab_path}")
+
+    # Optimized Model for CPU
     model = MiniLanguageModel(
         vocab_size=tokenizer.get_vocab_size(),
-        d_model=256,              # Wider model for more capacity
-        num_heads=16,             # More heads for complex attention
-        num_layers=6,             # Deeper network
+        d_model=128,              # Balanced width
+        num_heads=8,              # Balanced heads
+        num_layers=4,             # Balanced depth (still double the original)
         max_seq_len=config.max_seq_len,
-        optimizer='adam',
-        optimizer_params={
-            'beta1': 0.9,
-            'beta2': 0.999,
-            'epsilon': 1e-8,
-            'weight_decay': 1e-4  # Regularization to prevent overfitting on long training
-        }
+        optimizer='adam'
     )
 
     # Assistant
@@ -119,34 +112,18 @@ def main():
         learning_enabled=True
     )
 
-    print(f"\n🚀 Training on {len(training_data)} curated samples...")
+    print(f"🚀 Training on {len(training_data)} samples...")
+    print("Each epoch should now take about 30-60 seconds.")
+
     start_time = time.time()
-
     try:
-        # Train the model
-        history = assistant.train(training_data, verbose=True)
-
-        # Save the champion model
+        assistant.train(training_data, verbose=True)
         assistant.save_model()
-        print(f"\n🏆 TRAINING COMPLETE!")
+        print(f"\n🏆 ULTIMATE MODEL SAVED!")
         print(f"⏰ Total Time: {(time.time() - start_time) / 60:.2f} minutes")
-        print(f"💾 Champion model saved to {config.model_path}")
-
-        # Update config to use this model by default
-        config_path = os.path.join('configs', 'assistant_config.yaml')
-        config.save(config_path)
-
-        # Run a quick self-improvement cycle
-        print("\n🔧 Executing post-training self-optimization...")
-        assistant.auto_improve(target_area='post_training_cleanup')
-
     except KeyboardInterrupt:
-        print("\n⏹ Training paused by user. Saving current progress...")
+        print("\n⏹ Training paused. Saving current progress...")
         assistant.save_model()
-    except Exception as e:
-        print(f"\n❌ Error during training: {e}")
-        import traceback
-        traceback.print_exc()
 
 if __name__ == '__main__':
     main()

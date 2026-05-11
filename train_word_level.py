@@ -1,6 +1,6 @@
 """
-Word-Level Training Script
-Upgrades the AI from learning letters to learning words.
+Elite Word-Level Training Script
+Upgraded with more data and better convergence settings.
 """
 
 import os
@@ -18,8 +18,8 @@ from src.core.language_model import MiniLanguageModel
 from src.core.production import ProductionAssistantConfig
 
 def get_word_dataset() -> List[str]:
-    """Conversational dataset for word-level learning."""
-    return [
+    """Expanded conversational dataset."""
+    base = [
         "hello how are you today",
         "i am doing well thank you",
         "what is your name",
@@ -46,22 +46,39 @@ def get_word_dataset() -> List[str]:
         "tokenization is breaking text into words or characters",
         "goodbye have a nice day",
         "you are welcome",
-        "thanks for your help"
+        "thanks for your help",
+        "the quick brown fox jumps over the lazy dog",
+        "programming is the art of telling a computer what to do",
+        "python is a popular language for artificial intelligence",
+        "data science involves extracting insights from data",
+        "big data refers to large and complex datasets",
+        "cloud computing provides on demand computing resources",
+        "cybersecurity protects systems and networks from attacks",
+        "blockchain is a decentralized and distributed ledger",
+        "the future of ai is bright and full of possibilities",
+        "ethics in ai is a critical topic of discussion",
+        "robotics combines engineering and computer science",
+        "virtual reality creates an immersive digital environment",
+        "augmented reality overlays digital info on the real world"
     ]
+    # Multiply the data to give the model more "reps"
+    return base * 20
 
 def main():
-    print("🧠 UPGRADING TO WORD-LEVEL INTELLIGENCE 🧠")
+    print("🧠 ELITE WORD-LEVEL UPGRADE 🧠")
 
-    # Configuration
+    # Configuration - OVERRIDING DEFAULTS FOR BETTER LEARNING
     config = ProductionAssistantConfig(
-        max_seq_len=12,           # Shorter context for words
-        training_epochs=200,      # Words learn much faster than characters
-        training_batch_size=8,    # Smaller batches for small word dataset
-        training_seq_length=5,    # Predict 5 words ahead
+        max_seq_len=16,
+        training_epochs=500,      # Give it plenty of time
+        training_batch_size=16,   # Slightly larger batches
+        training_seq_length=5,
+        training_val_split=0.1,   # Less validation, more training
+        training_patience=100,    # DO NOT STOP EARLY
         model_path='models/word_assistant.npz'
     )
 
-    # Tokenizer - THE UPGRADE
+    # Tokenizer
     tokenizer = WordTokenizer()
     training_data = get_word_dataset()
     tokenizer.fit(training_data)
@@ -70,7 +87,7 @@ def main():
     tokenizer.save(vocab_path)
     print(f"🔤 Word Vocab Size: {tokenizer.get_vocab_size()}")
 
-    # Model Setup
+    # Model Setup - Higher Capacity
     model = MiniLanguageModel(
         vocab_size=tokenizer.get_vocab_size(),
         d_model=128,
@@ -87,13 +104,13 @@ def main():
         config=config
     )
 
-    print(f"🚀 Training for 200 epochs (This should be VERY fast)...")
+    print(f"🚀 Training for up to 500 epochs...")
     start_time = time.time()
 
     try:
         assistant.train(training_data, verbose=True)
         assistant.save_model()
-        print(f"\n🏆 WORD-LEVEL MODEL SAVED!")
+        print(f"\n🏆 ELITE WORD MODEL SAVED!")
         print(f"⏰ Total Time: {(time.time() - start_time) / 60:.2f} minutes")
     except Exception as e:
         print(f"❌ Error: {e}")

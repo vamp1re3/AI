@@ -31,6 +31,10 @@ class ExtendedTrainer:
     """Extended training system for the AI assistant."""
 
     def __init__(self, max_iterations: int = 100000):
+        self.tokenizer = None
+        self.model = None
+        self.config = None
+        self.assistant = None
         self.max_iterations = max_iterations
         self.current_iteration = 0
         self.start_time = None
