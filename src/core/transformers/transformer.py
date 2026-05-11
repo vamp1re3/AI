@@ -134,11 +134,11 @@ class TransformerPredictor:
         self.d_model = d_model
         self.max_seq_len = max_seq_len
 
-        self.embedding = np.random.randn(vocab_size, d_model) * 0.01
+        self.embedding = (np.random.randn(vocab_size, d_model) * 0.01).astype(np.float32)
         self.positional_encoding = PositionalEncoding(d_model, max_len=max_seq_len)
         self.encoder = TransformerEncoder(num_layers, d_model, num_heads, d_ff)
-        self.output_layer = np.random.randn(d_model, vocab_size) * np.sqrt(1.0 / d_model)
-        self.output_bias = np.zeros((1, vocab_size))
+        self.output_layer = (np.random.randn(d_model, vocab_size) * np.sqrt(1.0 / d_model)).astype(np.float32)
+        self.output_bias = np.zeros((1, vocab_size), dtype=np.float32)
 
         opt_params = {'learning_rate': learning_rate}
         if optimizer_params is not None:
@@ -218,6 +218,12 @@ class TransformerPredictor:
             'output_layer': dW_out,
             'output_bias': dbias,
         }
+
+        # Cache last batch predictions to avoid duplicate forward passes
+        self.last_predictions = np.argmax(probs, axis=1)
+        self.last_probs = probs
+        self.last_logits = logits
+        self.last_targets = y
 
         encoder_params = self.encoder.get_parameters()
         encoder_grads = self.encoder.get_gradients()

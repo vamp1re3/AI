@@ -49,7 +49,9 @@ def test_assistant_system_conversation_flow():
     assert any(entry['source'] == 'assistant' for entry in assistant.get_history())
 
 
-def test_voice_system_fallback(tmp_path):
+def test_voice_system_fallback(tmp_path, monkeypatch):
+    # Mock pyttsx3 as None to test fallback
+    monkeypatch.setattr('src.core.voice.pyttsx3', None)
     voice = VoiceSystem()
     output_file = tmp_path / 'voice_output.txt'
     result_path = voice.synthesize('test message', output_path=str(output_file))

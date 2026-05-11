@@ -32,8 +32,8 @@ class LayerNorm:
     def __init__(self, d_model: int, eps: float = 1e-6):
         self.d_model = d_model
         self.eps = eps
-        self.gamma = np.ones((1, 1, d_model))
-        self.beta = np.zeros((1, 1, d_model))
+        self.gamma = np.ones((1, 1, d_model), dtype=np.float32)
+        self.beta = np.zeros((1, 1, d_model), dtype=np.float32)
         self.cache = {}
 
     def __call__(self, x: np.ndarray) -> np.ndarray:
@@ -73,12 +73,12 @@ class PositionalEncoding:
         self.encoding = self._build_encoding()
 
     def _build_encoding(self) -> np.ndarray:
-        position = np.arange(self.max_len)[:, np.newaxis]
-        div_term = np.exp(np.arange(0, self.d_model, 2) * -(np.log(10000.0) / self.d_model))
-        encoding = np.zeros((self.max_len, self.d_model))
+        position = np.arange(self.max_len)[:, np.newaxis].astype(np.float32)
+        div_term = np.exp(np.arange(0, self.d_model, 2, dtype=np.float32) * -(np.log(10000.0) / self.d_model)).astype(np.float32)
+        encoding = np.zeros((self.max_len, self.d_model), dtype=np.float32)
         encoding[:, 0::2] = np.sin(position * div_term)
         encoding[:, 1::2] = np.cos(position * div_term)
-        return encoding[np.newaxis, ...]
+        return encoding[np.newaxis, ...].astype(np.float32)
 
     def __call__(self, x: np.ndarray) -> np.ndarray:
         seq_len = x.shape[1]
@@ -125,10 +125,10 @@ class MultiHeadAttention:
         self.num_heads = num_heads
         self.d_head = d_model // num_heads
 
-        self.W_q = np.random.randn(d_model, d_model) * np.sqrt(2.0 / d_model)
-        self.W_k = np.random.randn(d_model, d_model) * np.sqrt(2.0 / d_model)
-        self.W_v = np.random.randn(d_model, d_model) * np.sqrt(2.0 / d_model)
-        self.W_o = np.random.randn(d_model, d_model) * np.sqrt(2.0 / d_model)
+        self.W_q = (np.random.randn(d_model, d_model) * np.sqrt(2.0 / d_model)).astype(np.float32)
+        self.W_k = (np.random.randn(d_model, d_model) * np.sqrt(2.0 / d_model)).astype(np.float32)
+        self.W_v = (np.random.randn(d_model, d_model) * np.sqrt(2.0 / d_model)).astype(np.float32)
+        self.W_o = (np.random.randn(d_model, d_model) * np.sqrt(2.0 / d_model)).astype(np.float32)
         self.cache = {}
 
     def _split_heads(self, x: np.ndarray) -> np.ndarray:
@@ -142,12 +142,13 @@ class MultiHeadAttention:
         return x.reshape(batch_size, x.shape[1], self.d_model)
 
     def forward(self, x: np.ndarray, mask: Optional[np.ndarray] = None) -> Tuple[np.ndarray, np.ndarray]:
+        x = x.astype(np.float32)
         self.cache['x'] = x
         self.cache['mask'] = mask
 
-        Q = np.matmul(x, self.W_q)
-        K = np.matmul(x, self.W_k)
-        V = np.matmul(x, self.W_v)
+        Q = x @ self.W_q
+        K = x @ self.W_k
+        V = x @ self.W_v
         self.cache['Q'] = Q
         self.cache['K'] = K
         self.cache['V'] = V
@@ -216,10 +217,10 @@ class PositionwiseFeedForward:
     """Feedforward network for transformer layers."""
 
     def __init__(self, d_model: int, d_ff: int):
-        self.W1 = np.random.randn(d_model, d_ff) * np.sqrt(2.0 / d_model)
-        self.b1 = np.zeros((1, d_ff))
-        self.W2 = np.random.randn(d_ff, d_model) * np.sqrt(2.0 / d_ff)
-        self.b2 = np.zeros((1, d_model))
+        self.W1 = (np.random.randn(d_model, d_ff) * np.sqrt(2.0 / d_model)).astype(np.float32)
+        self.b1 = np.zeros((1, d_ff), dtype=np.float32)
+        self.W2 = (np.random.randn(d_ff, d_model) * np.sqrt(2.0 / d_ff)).astype(np.float32)
+        self.b2 = np.zeros((1, d_model), dtype=np.float32)
         self.cache = {}
 
     @staticmethod
@@ -227,10 +228,11 @@ class PositionwiseFeedForward:
         return np.maximum(0.0, x)
 
     def forward(self, x: np.ndarray) -> np.ndarray:
-        hidden = self.relu(np.dot(x, self.W1) + self.b1)
+        x = x.astype(np.float32)
+        hidden = self.relu(x @ self.W1 + self.b1)
         self.cache['x'] = x
         self.cache['hidden'] = hidden
-        return np.dot(hidden, self.W2) + self.b2
+        return hidden @ self.W2 + self.b2
 
     def backward(self, d_output: np.ndarray) -> Tuple[np.ndarray, dict]:
         batch_size, seq_len, d_model = d_output.shape

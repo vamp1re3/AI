@@ -23,7 +23,7 @@ from src.core.self_modifier import (
     CodeModification
 )
 from src.core.adaptive_assistant import AdaptiveAssistant
-from src.core.text_processing import Tokenizer
+from src.core.text_processing import Tokenizer, WordTokenizer
 from src.core.language_model import MiniLanguageModel
 
 
@@ -281,8 +281,8 @@ class TestAdaptiveAssistant:
     @pytest.fixture
     def assistant(self):
         """Create a test assistant instance."""
-        tokenizer = Tokenizer()
-        tokenizer.build_vocab(['hello', 'world', 'test', 'improve', 'code'])
+        tokenizer = WordTokenizer()
+        tokenizer.fit(['hello', 'world', 'test', 'improve', 'code'])
         
         model = MiniLanguageModel(
             vocab_size=tokenizer.get_vocab_size(),
@@ -340,8 +340,8 @@ class TestIntegration:
     def test_full_learning_cycle(self):
         """Test complete learning and improvement cycle."""
         # Initialize
-        tokenizer = Tokenizer()
-        tokenizer.build_vocab(['test', 'code', 'learn', 'improve'])
+        tokenizer = WordTokenizer()
+        tokenizer.fit(['test', 'code', 'learn', 'improve'])
         model = MiniLanguageModel(vocab_size=tokenizer.get_vocab_size())
         assistant = AdaptiveAssistant(tokenizer, model, learning_enabled=True)
         
@@ -359,14 +359,14 @@ class TestIntegration:
 
     def test_capability_inspection_flow(self):
         """Test inspecting capabilities."""
-        tokenizer = Tokenizer()
-        tokenizer.build_vocab(['test'])
+        tokenizer = WordTokenizer()
+        tokenizer.fit(['test'])
         model = MiniLanguageModel(vocab_size=tokenizer.get_vocab_size())
         assistant = AdaptiveAssistant(tokenizer, model)
         
         # Get capabilities
         capabilities = assistant.assess_capabilities()
-        assert 'modules' in capabilities
+        assert 'modules' in capabilities['capabilities']
         
         # Get info
         info = assistant.get_capabilities_info()
@@ -383,8 +383,8 @@ class TestIntegration:
 ])
 def test_feedback_responses(feedback, expected_action):
     """Test various feedback scenarios."""
-    tokenizer = Tokenizer()
-    tokenizer.build_vocab(['test'])
+    tokenizer = WordTokenizer()
+    tokenizer.fit(['test'])
     model = MiniLanguageModel(vocab_size=tokenizer.get_vocab_size())
     assistant = AdaptiveAssistant(tokenizer, model)
     

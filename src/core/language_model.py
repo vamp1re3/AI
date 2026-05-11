@@ -8,27 +8,24 @@ generating text with a small transformer-based language model.
 import os
 from typing import List, Optional
 
-import numpy as np
-
 from .text_processing import TextDataset, Tokenizer
-from .training import Trainer
-from .transformers.transformer import TransformerPredictor
+from .torch_language_model import TorchLanguageModel
 
 
 class MiniLanguageModel:
-    """Mini language model wrapper around TransformerPredictor."""
+    """Mini language model wrapper around a PyTorch transformer."""
 
     def __init__(self,
                  vocab_size: int,
-                 d_model: int = 64,
-                 num_heads: int = 4,
-                 d_ff: int = 128,
-                 num_layers: int = 2,
-                 max_seq_len: int = 32,
-                 learning_rate: float = 0.001,
+                 d_model: int = 128,
+                 num_heads: int = 8,
+                 d_ff: int = 256,
+                 num_layers: int = 4,
+                 max_seq_len: int = 128,
+                 learning_rate: float = 0.005,
                  optimizer: str = 'adam',
                  optimizer_params: Optional[dict] = None):
-        self.model = TransformerPredictor(
+        self.model = TorchLanguageModel(
             vocab_size=vocab_size,
             d_model=d_model,
             num_heads=num_heads,
@@ -36,8 +33,8 @@ class MiniLanguageModel:
             num_layers=num_layers,
             max_seq_len=max_seq_len,
             learning_rate=learning_rate,
-            optimizer=optimizer,
-            optimizer_params=optimizer_params
+            batch_size=16,
+            weight_decay=optimizer_params.get('weight_decay', 1e-4) if optimizer_params else 1e-4
         )
 
     def train(self,
@@ -57,9 +54,17 @@ class MiniLanguageModel:
         if X.size == 0:
             raise ValueError('Not enough data to create training sequences.')
 
-        trainer = Trainer(self.model, batch_size=batch_size, checkpoint_dir=checkpoint_dir)
-        return trainer.fit(X, y, epochs=epochs, val_split=val_split,
-                           patience=patience, verbose=verbose)
+        return self.model.train(
+            texts=texts,
+            tokenizer=tokenizer,
+            seq_length=seq_length,
+            epochs=epochs,
+            batch_size=batch_size,
+            val_split=val_split,
+            patience=patience,
+            verbose=verbose,
+            checkpoint_dir=checkpoint_dir
+        )
 
     def generate(self,
                  initial_tokens: List[int],
@@ -67,20 +72,15 @@ class MiniLanguageModel:
                  temperature: float = 1.0,
                  sample: bool = False) -> List[int]:
         """Generate text from an initial token sequence."""
-        initial_array = np.array(initial_tokens, dtype=int)
-        return self.model.generate(initial_array, max_new_tokens=max_new_tokens,
-                                   temperature=temperature, sample=sample)
+        return self.model.generate(initial_tokens,
+                                   max_new_tokens=max_new_tokens,
+                                   temperature=temperature,
+                                   sample=sample)
 
     def save(self, filepath: str) -> None:
         """Save model weights to disk."""
-        state = self.model.get_state()
-        directory = os.path.dirname(filepath)
-        if directory:
-            os.makedirs(directory, exist_ok=True)
-        np.savez(filepath, **state)
+        self.model.save(filepath)
 
     def load(self, filepath: str) -> None:
         """Load model weights from disk."""
-        loaded = np.load(filepath, allow_pickle=True)
-        state = {key: loaded[key] for key in loaded.files}
-        self.model.set_state(state)
+        self.model.load(filepath)

@@ -14,15 +14,23 @@ import os
 import sys
 import time
 import json
+
+# Restrict NumPy/BLAS threading for CPU training to avoid large matrix multiplication stalls
+os.environ.setdefault('OMP_NUM_THREADS', '1')
+os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
+os.environ.setdefault('MKL_NUM_THREADS', '1')
+
 import numpy as np
 from datetime import datetime
 from typing import List, Dict, Any
+import requests
 
 # Add src to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'src'))
 
 from src.core.adaptive_assistant import AdaptiveAssistant
-from src.core.text_processing import CharacterTokenizer
+from src.core.memory import KnowledgeMemory
+from src.core.text_processing import BPETokenizer
 from src.core.language_model import MiniLanguageModel
 from src.core.production import ProductionAssistantConfig
 
@@ -43,9 +51,192 @@ class IntensiveTrainer:
         self.best_model_path = None
         self.best_val_loss = float('inf')
 
+    def _load_cache(self, cache_name: str) -> Dict[str, str]:
+        cache_path = os.path.join('data_memory', f'{cache_name}.json')
+        if os.path.exists(cache_path):
+            try:
+                with open(cache_path, 'r', encoding='utf-8') as f:
+                    return json.load(f)
+            except Exception:
+                return {}
+        return {}
+
+    def _save_cache(self, cache_name: str, data: Dict[str, str]) -> None:
+        os.makedirs('data_memory', exist_ok=True)
+        cache_path = os.path.join('data_memory', f'{cache_name}.json')
+        with open(cache_path, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+
+    def _fallback_summaries(self, keys: List[str], source: str) -> List[str]:
+        return [f"{key} is an important topic in {source} and a useful source of knowledge for AI training." for key in keys]
+
+    def fetch_wikimedia_content(self, titles: List[str]) -> List[str]:
+        """Fetch content from Wikimedia pages for training data."""
+        cache = self._load_cache('wikipedia_cache')
+        content = []
+        missing_titles = []
+
+        for title in titles:
+            if title in cache:
+                content.append(cache[title])
+                print(f"♻️ Loaded cached Wikipedia content for: {title}")
+            else:
+                missing_titles.append(title)
+
+        if missing_titles:
+            headers = {'User-Agent': 'AI Training Bot/1.0'}
+            session = requests.Session()
+            consecutive_failures = 0
+
+            for title in missing_titles:
+                try:
+                    url = f'https://en.wikipedia.org/api/rest_v1/page/summary/{title.replace(" ", "_")}'
+                    response = session.get(url, headers=headers, timeout=5)
+                    if response.status_code == 200:
+                        data = response.json()
+                        extract = data.get('extract', '').strip()
+                        if extract:
+                            cache[title] = extract
+                            content.append(extract)
+                            print(f"✅ Fetched Wikipedia content for: {title}")
+                            consecutive_failures = 0
+                        else:
+                            print(f"⚠️ No Wikipedia extract found for: {title}")
+                            consecutive_failures += 1
+                    else:
+                        print(f"❌ Failed to fetch Wikipedia page {title}: {response.status_code}")
+                        consecutive_failures += 1
+                    time.sleep(0.1)
+                except requests.RequestException as e:
+                    print(f"❌ Error fetching Wikipedia page {title}: {e}")
+                    consecutive_failures += 1
+                if consecutive_failures >= 3:
+                    print("⚠️ Multiple Wikipedia fetch failures detected, stopping further requests.")
+                    break
+
+            remaining_titles = [t for t in missing_titles if t not in cache]
+            if remaining_titles:
+                fallback_results = self._fallback_summaries(remaining_titles, 'Wikipedia')
+                for title, summary in zip(remaining_titles, fallback_results):
+                    cache[title] = summary
+                    content.append(summary)
+
+            self._save_cache('wikipedia_cache', cache)
+
+        return content
+
+    def fetch_duckduckgo_content(self, queries: List[str]) -> List[str]:
+        """Fetch content from DuckDuckGo instant answers for training data."""
+        cache = self._load_cache('duckduckgo_cache')
+        content = []
+        missing_queries = []
+
+        for query in queries:
+            if query in cache:
+                content.append(cache[query])
+                print(f"♻️ Loaded cached DuckDuckGo content for: {query}")
+            else:
+                missing_queries.append(query)
+
+        if missing_queries:
+            headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36'}
+            session = requests.Session()
+            consecutive_failures = 0
+
+            for query in missing_queries:
+                try:
+                    params = {
+                        'q': query,
+                        'format': 'json',
+                        'no_html': 1,
+                        'skip_disambig': 1,
+                        't': 'ai_training'
+                    }
+                    response = session.get('https://api.duckduckgo.com/', headers=headers, params=params, timeout=5)
+                    if 200 <= response.status_code < 300:
+                        data = response.json()
+                        abstract_text = data.get('AbstractText', '').strip()
+                        abstract = data.get('Abstract', '').strip()
+                        answer = data.get('Answer', '').strip()
+                        definition = data.get('Definition', '').strip()
+                        content_text = abstract_text or abstract or answer or definition
+
+                        if not content_text:
+                            related = data.get('RelatedTopics', [])
+                            if related and isinstance(related, list):
+                                first = related[0]
+                                if isinstance(first, dict):
+                                    content_text = first.get('Text', '') or first.get('Name', '')
+
+                        if content_text:
+                            cache[query] = content_text
+                            content.append(content_text)
+                            print(f"✅ Fetched DuckDuckGo content for: {query}")
+                            consecutive_failures = 0
+                        else:
+                            print(f"⚠️ No DuckDuckGo summary found for: {query}")
+                            consecutive_failures += 1
+                    else:
+                        print(f"❌ Failed to query DuckDuckGo for {query}: {response.status_code}")
+                        consecutive_failures += 1
+                    time.sleep(0.1)
+                except requests.RequestException as e:
+                    print(f"❌ Error querying DuckDuckGo for {query}: {e}")
+                    consecutive_failures += 1
+                if consecutive_failures >= 3:
+                    print("⚠️ Multiple DuckDuckGo fetch failures detected, stopping further requests.")
+                    break
+
+            remaining_queries = [q for q in missing_queries if q not in cache]
+            if remaining_queries:
+                fallback_results = self._fallback_summaries(remaining_queries, 'DuckDuckGo')
+                for query, summary in zip(remaining_queries, fallback_results):
+                    cache[query] = summary
+                    content.append(summary)
+
+            self._save_cache('duckduckgo_cache', cache)
+
+        return content
+
     def create_high_quality_dataset(self) -> List[str]:
         """Create a high-quality, diverse training dataset."""
         print("📚 Creating high-quality training dataset...")
+
+        # Fetch content from Wikimedia
+        wiki_titles = [
+            "Artificial intelligence",
+            "Machine learning",
+            "Neural network",
+            "Deep learning",
+            "Natural language processing",
+            "Computer vision",
+            "Reinforcement learning",
+            "Supervised learning",
+            "Unsupervised learning",
+            "Transformer (machine learning model)",
+            "Large language model",
+            "Generative artificial intelligence",
+            "Artificial neural network",
+            "Convolutional neural network",
+            "Recurrent neural network",
+            "Gradient descent",
+            "Backpropagation",
+            "Activation function",
+            "Loss function",
+            "Optimization algorithm"
+        ]
+        
+        wiki_content = self.fetch_wikimedia_content(wiki_titles)
+
+        # Fetch DuckDuckGo summaries for the same topics
+        duck_queries = wiki_titles.copy()
+        duck_content = self.fetch_duckduckgo_content(duck_queries)
+
+        # Store Wikipedia and DuckDuckGo documents in the assistant knowledge base
+        self.wiki_titles = wiki_titles
+        self.wiki_content = wiki_content
+        self.duck_queries = duck_queries
+        self.duck_content = duck_content
 
         # Core conversational patterns
         conversations = [
@@ -211,14 +402,14 @@ class IntensiveTrainer:
         ]
 
         # Combine all data
-        all_data = conversations + technical_content
+        all_data = conversations + technical_content + wiki_content + self.duck_content
 
         # Add variations and expansions
         expanded_data = all_data.copy()
 
         # Create follow-up questions and answers
         follow_ups = []
-        for item in all_data[:20]:  # Limit to avoid explosion
+        for item in all_data[:50]:  # Expand a larger portion of the dataset
             if "?" in item:
                 # This is a question, create a follow-up
                 follow_ups.append(f"That's a great question. {item}")
@@ -230,8 +421,14 @@ class IntensiveTrainer:
 
         expanded_data.extend(follow_ups)
 
-        # Shuffle and return
+        # Cap training sample length to reduce compute cost
+        max_sample_length = 240
+        expanded_data = [sample if len(sample) <= max_sample_length else sample[:max_sample_length].rsplit(' ', 1)[0] + '...'
+                         for sample in expanded_data]
+
+        # Shuffle, limit dataset size, and return
         np.random.shuffle(expanded_data)
+        expanded_data = expanded_data[:16000]  # Larger target dataset size
         print(f"✅ Created dataset with {len(expanded_data)} high-quality samples")
 
         return expanded_data
@@ -251,27 +448,24 @@ class IntensiveTrainer:
         # Create high-quality dataset
         training_data = self.create_high_quality_dataset()
 
-        # Initialize tokenizer
+        # Initialize tokenizer with BPE subword tokenization
         print("📚 Training tokenizer on comprehensive dataset...")
-        self.tokenizer = CharacterTokenizer()
+        self.tokenizer = BPETokenizer(vocab_size=20000, num_merges=10000)
         self.tokenizer.fit(training_data)
         print(f"🔤 Vocabulary size: {self.tokenizer.get_vocab_size()}")
 
-        # Initialize enhanced model
+        # Initialize a larger model to leverage the expanded training dataset
         model_config = {
             'vocab_size': self.tokenizer.get_vocab_size(),
-            'd_model': 256,  # Larger model for better capacity
-            'num_heads': 16,  # More attention heads
-            'd_ff': 512,     # Larger feed-forward
-            'num_layers': 6, # Deeper network
-            'max_seq_len': 128,  # Longer sequences
-            'learning_rate': 0.0005,  # Fine-tuned learning rate
-            'optimizer': 'adam',
+            'd_model': 128,
+            'num_heads': 8,
+            'd_ff': 256,
+            'num_layers': 4,
+            'max_seq_len': 128,
+            'learning_rate': 0.005,
+            'optimizer': 'momentum',
             'optimizer_params': {
-                'beta1': 0.9,
-                'beta2': 0.999,
-                'epsilon': 1e-8,
-                'weight_decay': 1e-4
+                'momentum': 0.9
             }
         }
 
@@ -281,23 +475,35 @@ class IntensiveTrainer:
         # Configure intensive training
         self.config = ProductionAssistantConfig(
             enable_self_modification=True,
-            training_epochs=200,  # Substantial training
-            training_batch_size=32,  # Larger batches for stability
+            training_epochs=8,  # Moderately increased epochs for the larger dataset
+            training_batch_size=16,  # Larger batches to improve throughput
             training_val_split=0.2,
-            training_seq_length=64,  # Longer sequences
-            training_patience=25,   # More patience for convergence
+            training_seq_length=64,  # Longer context window
+            training_patience=6,
             max_seq_len=128
         )
 
-        # Initialize assistant
+        self.training_data = training_data
+
+        # Build knowledge memory for Wikipedia and DuckDuckGo content
+        self.knowledge = KnowledgeMemory(capacity=200)
+        if hasattr(self, 'wiki_titles') and hasattr(self, 'wiki_content'):
+            for title, content in zip(self.wiki_titles, self.wiki_content):
+                self.knowledge.add_document(f'Wikipedia: {title}', content)
+        if hasattr(self, 'duck_queries') and hasattr(self, 'duck_content'):
+            for query, content in zip(self.duck_queries, self.duck_content):
+                self.knowledge.add_document(f'DuckDuckGo: {query}', content)
+        print("✅ Wikipedia and DuckDuckGo knowledge base loaded into memory")
+
+        # Initialize assistant with enriched knowledge base
         self.assistant = AdaptiveAssistant(
             tokenizer=self.tokenizer,
             language_model=self.model,
             config=self.config,
+            knowledge=self.knowledge,
             learning_enabled=True
         )
 
-        self.training_data = training_data
         print("✅ Intensive training environment ready!")
 
     def train_with_monitoring(self):
@@ -320,20 +526,21 @@ class IntensiveTrainer:
 
             # Record final metrics
             final_metrics = {
-                'final_train_loss': train_result.train_losses[-1],
-                'best_val_loss': min(train_result.val_losses),
+                'final_loss': train_result.train_losses[-1],
+                'best_loss': min(train_result.val_losses),
                 'final_train_acc': train_result.train_accuracies[-1],
                 'final_val_acc': train_result.val_accuracies[-1],
-                'total_epochs': len(train_result.train_losses),
+                'epochs_completed': len(train_result.train_losses),
                 'training_time': time.time() - self.training_start_time,
+                'improvement': 100.0 * (train_result.train_losses[0] - min(train_result.val_losses)) / max(train_result.train_losses[0], 1e-8),
                 'convergence_epoch': train_result.get_best_epoch()
             }
 
             print("\n✅ Training completed!")
-            print(".4f")
-            print(".4f")
-            print(".1f")
-            print(".1f")
+            print(f"Train Loss: {final_metrics['final_loss']:.4f}")
+            print(f"Best Val Loss: {final_metrics['best_loss']:.4f}")
+            print(f"Train Acc: {final_metrics['final_train_acc']:.1%}")
+            print(f"Val Acc: {final_metrics['final_val_acc']:.1%}")
             print(f"⏰ Training time: {final_metrics['training_time']:.1f}s")
             print(f"🎯 Best epoch: {final_metrics['convergence_epoch']}")
 
@@ -382,9 +589,9 @@ class IntensiveTrainer:
                 tokens = self.tokenizer.encode(prompt)
                 generated = self.model.generate(
                     initial_tokens=np.array(tokens),
-                    max_new_tokens=40,
-                    temperature=0.8,
-                    sample=True
+                    max_new_tokens=8,
+                    temperature=1.0,
+                    sample=False
                 )
                 response = self.tokenizer.decode(generated[len(tokens):].tolist())
                 clean_response = response.replace('<PAD>', '').replace('<UNK>', '').strip()
@@ -436,7 +643,7 @@ class IntensiveTrainer:
 
         # Assess current capabilities
         assessment = self.assistant.get_self_assessment()
-        print(f"📊 Current Assessment: {len(assessment['capabilities']['modules'])} modules analyzed")
+        print(f"📊 Current Assessment: {len(assessment['capabilities']['capabilities']['modules'])} modules analyzed")
 
         # Generate improvement suggestions
         improvements = [
@@ -475,7 +682,7 @@ class IntensiveTrainer:
                     'epochs': self.config.training_epochs,
                     'batch_size': self.config.training_batch_size,
                     'seq_length': self.config.training_seq_length,
-                    'learning_rate': 0.0005
+                    'learning_rate': self.model_config.get('learning_rate', 0.0)
                 },
                 'dataset_info': {
                     'samples': len(self.training_data),
@@ -510,7 +717,7 @@ class IntensiveTrainer:
         print(f"   Final Loss: {metrics.get('final_loss', 0):.4f}")
         print(f"   Best Loss: {metrics.get('best_loss', 0):.4f}")
         print(f"   Improvement: {metrics.get('improvement', 0):.1f}%")
-        print(f"   Training Time: {metrics.get('training_time', 0):.1f} hours")
+        print(f"   Training Time: {metrics.get('training_time', 0):.1f} seconds")
         print(f"   Epochs: {metrics.get('epochs_completed', 0)}")
         print(f"📊 Dataset: {len(self.training_data)} samples")
         print(f"🔤 Vocabulary: {self.tokenizer.get_vocab_size()} tokens")

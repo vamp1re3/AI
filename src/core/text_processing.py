@@ -13,6 +13,7 @@ import re
 import numpy as np
 from typing import List, Dict, Tuple, Optional, Set
 from collections import Counter, defaultdict
+import json
 
 class Tokenizer:
     """
@@ -51,6 +52,24 @@ class Tokenizer:
     def get_vocab_size(self) -> int:
         """Get vocabulary size."""
         return len(self.vocab) + len(self.special_tokens)
+
+    def save(self, path: str):
+        """Save vocabulary to JSON file."""
+        with open(path, 'w') as f:
+            json.dump(self.vocab, f)
+
+    def load(self, path: str):
+        """Load vocabulary from JSON file."""
+        with open(path, 'r') as f:
+            data = json.load(f)
+            if 'vocab' in data:
+                self.vocab = data['vocab']
+            else:
+                self.vocab = data
+        self.reverse_vocab = {v: k for k, v in self.vocab.items()}
+        # Add special tokens to reverse vocab
+        for token, idx in self.special_tokens.items():
+            self.reverse_vocab[idx] = token
 
 class CharacterTokenizer(Tokenizer):
     """
@@ -150,6 +169,136 @@ class WordTokenizer(Tokenizer):
         words = [self.reverse_vocab.get(token_id, '<UNK>')
                 for token_id in token_ids]
         return ' '.join(words)
+
+class BPETokenizer(Tokenizer):
+    """
+    Byte Pair Encoding tokenizer.
+
+    This implementation is a lightweight subword tokenizer that learns
+    merges from the training corpus and can encode sentences into subword
+    token ids.
+    """
+
+    def __init__(self, vocab_size: Optional[int] = 10000, lowercase: bool = True, num_merges: int = 10000):
+        super().__init__(vocab_size)
+        self.lowercase = lowercase
+        self.num_merges = num_merges
+        self.bpe_codes = {}
+        self.bpe_codes_reverse = {}
+
+    def _get_pairs(self, word: tuple) -> set:
+        return set(zip(word, word[1:]))
+
+    def _merge_vocab(self, pair, vocab):
+        merged_vocab = {}
+        first, second = pair
+
+        for word, freq in vocab.items():
+            new_word = []
+            i = 0
+            while i < len(word):
+                if i < len(word) - 1 and word[i] == first and word[i + 1] == second:
+                    new_word.append(first + second)
+                    i += 2
+                else:
+                    new_word.append(word[i])
+                    i += 1
+            merged_vocab[tuple(new_word)] = freq
+
+        return merged_vocab
+
+    def fit(self, texts: List[str]):
+        """Train the BPE merge operations from the corpus."""
+        word_counts = Counter()
+
+        for text in texts:
+            text = text.lower() if self.lowercase else text
+            text = re.sub(r'[^\w\s]', ' ', text)
+            words = re.findall(r'\b\w+\b', text)
+            for word in words:
+                if word:
+                    word_counts[tuple(list(word) + ['</w>'])] += 1
+
+        vocab = dict(word_counts)
+        for i in range(min(self.num_merges, (self.vocab_size or 10000) - len(self.special_tokens))):
+            pairs = Counter()
+            for word, freq in vocab.items():
+                for pair in self._get_pairs(word):
+                    pairs[pair] += freq
+            if not pairs:
+                break
+            best_pair = pairs.most_common(1)[0][0]
+            vocab = self._merge_vocab(best_pair, vocab)
+            self.bpe_codes[best_pair] = i
+            self.bpe_codes_reverse[''.join(best_pair)] = best_pair
+
+        tokens = set()
+        for word in vocab.keys():
+            tokens.update(word)
+
+        if '</w>' in tokens:
+            tokens.remove('</w>')
+            tokens.add('</w>')
+
+        token_list = list(tokens)
+        if self.vocab_size:
+            max_tokens = self.vocab_size - len(self.special_tokens)
+            token_list = token_list[:max_tokens]
+
+        self.vocab = {token: idx + len(self.special_tokens) for idx, token in enumerate(token_list)}
+        self.reverse_vocab = {idx: token for token, idx in self.vocab.items()}
+        for token, idx in self.special_tokens.items():
+            self.reverse_vocab[idx] = token
+
+    def _encode_word(self, word: str) -> List[int]:
+        symbols = list(word) + ['</w>']
+        while True:
+            pairs = self._get_pairs(tuple(symbols))
+            valid_pairs = {pair: self.bpe_codes[pair] for pair in pairs if pair in self.bpe_codes}
+            if not valid_pairs:
+                break
+            best_pair = min(valid_pairs, key=valid_pairs.get)
+            first, second = best_pair
+            new_symbols = []
+            i = 0
+            while i < len(symbols):
+                if i < len(symbols) - 1 and symbols[i] == first and symbols[i + 1] == second:
+                    new_symbols.append(first + second)
+                    i += 2
+                else:
+                    new_symbols.append(symbols[i])
+                    i += 1
+            symbols = new_symbols
+
+        token_ids = []
+        for sym in symbols:
+            if sym == '</w>':
+                continue
+            token_ids.append(self.vocab.get(sym, self.special_tokens['<UNK>']))
+        return token_ids
+
+    def encode(self, text: str) -> List[int]:
+        """Encode text into BPE token ids."""
+        if self.lowercase:
+            text = text.lower()
+        text = re.sub(r'[^\w\s]', ' ', text)
+        words = re.findall(r'\b\w+\b', text)
+        token_ids = []
+        for word in words:
+            token_ids.extend(self._encode_word(word))
+        return token_ids
+
+    def decode(self, token_ids: List[int]) -> str:
+        """Decode subword tokens back to text."""
+        tokens = [self.reverse_vocab.get(idx, '<UNK>') for idx in token_ids]
+        text = ''
+        for token in tokens:
+            if token.endswith('</w>'):
+                text += token[:-4] + ' '
+            else:
+                text += token
+        return text.strip()
+
 
 class TextPreprocessor:
     """

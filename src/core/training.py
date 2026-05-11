@@ -331,8 +331,12 @@ class Trainer:
             loss = self.model.train_step(X_batch, y_batch)
             total_loss += loss * len(X_batch)
 
-            # Calculate accuracy
-            predictions = self.model.predict(X_batch)
+            # Calculate accuracy from cached predictions if available
+            if hasattr(self.model, 'last_predictions'):
+                predictions = self.model.last_predictions
+            else:
+                predictions = self.model.predict(X_batch)
+
             correct += np.sum(predictions == y_batch)
             total_samples += len(X_batch)
 
@@ -345,10 +349,16 @@ class Trainer:
         """Validate on validation set. Returns (avg_loss, accuracy)."""
         X_val, y_val = self.data_loader.get_val_data()
 
-        # Get predictions and calculate accuracy
+        if hasattr(self.model, 'forward') and hasattr(self.model, 'compute_loss'):
+            _, _, probs = self.model.forward(X_val)
+            predictions = np.argmax(probs, axis=1)
+            accuracy = np.mean(predictions == y_val)
+            val_loss = self.model.compute_loss(probs, y_val)
+            return val_loss, accuracy
+
+        # Fallback if the model does not expose forward/compute_loss
         predictions = self.model.predict(X_val)
         accuracy = np.mean(predictions == y_val)
-
         val_loss = self._compute_loss(X_val, y_val)
         return val_loss, accuracy
 

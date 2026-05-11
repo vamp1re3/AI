@@ -127,7 +127,7 @@ class ActivationFunctions:
         return np.where(z > 0, 1.0, alpha)
 
     @classmethod
-    def get(cls, name: str):
+    def get_activation(cls, name: str):
         """Returns the activation function by name."""
         mapping = {
             'sigmoid': cls.sigmoid,
@@ -141,7 +141,7 @@ class ActivationFunctions:
         return func
 
     @classmethod
-    def get_derivative(cls, name: str):
+    def get_activation_derivative(cls, name: str):
         """Returns the derivative function by name."""
         mapping = {
             'sigmoid': cls.sigmoid_derivative,

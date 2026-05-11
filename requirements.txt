@@ -2,8 +2,14 @@
 # Core numerical computing
 numpy>=1.21.0
 
+# HTTP requests for API access
+requests>=2.25.0
+
 # For visualizations (optional, but useful for understanding)
 matplotlib>=3.5.0
+
+# PyTorch for efficient transformer training
+torch>=2.0.0
 
 # For testing
 pytest>=7.0.0
